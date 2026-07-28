@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -9,6 +9,10 @@ from pydantic import BaseModel, Field, ConfigDict
 from typing import List
 import uuid
 from datetime import datetime, timezone
+
+from models.category import Category
+from models.menu_item import MenuItem
+from models.order import Order, OrderCreate
 
 
 ROOT_DIR = Path(__file__).parent
@@ -65,6 +69,80 @@ async def get_status_checks():
             check['timestamp'] = datetime.fromisoformat(check['timestamp'])
     
     return status_checks
+
+
+# Coffee Shop Menu Routes
+@api_router.get("/menu")
+async def get_menu():
+    """Get all categories with their menu items"""
+    try:
+        # Get all categories
+        categories_cursor = db.categories.find()
+        categories = await categories_cursor.to_list(length=100)
+        
+        # Get all menu items
+        items_cursor = db.menu_items.find()
+        items = await items_cursor.to_list(length=1000)
+        
+        # Group items by category
+        result_categories = []
+        for category in categories:
+            category_items = [item for item in items if item.get('categoryId') == category.get('id')]
+            # Remove MongoDB _id from items
+            for item in category_items:
+                item.pop('_id', None)
+            
+            result_categories.append({
+                'id': category.get('id'),
+                'name': category.get('name'),
+                'number': category.get('number'),
+                'description': category.get('description'),
+                'items': category_items
+            })
+        
+        return {'categories': result_categories}
+    except Exception as e:
+        logging.error(f"Error fetching menu: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@api_router.post("/orders")
+async def create_order(order_data: OrderCreate):
+    """Create a new order"""
+    try:
+        order = Order(**order_data.model_dump())
+        order_dict = order.model_dump()
+        
+        # Convert datetime to ISO string
+        order_dict['createdAt'] = order_dict['createdAt'].isoformat()
+        
+        result = await db.orders.insert_one(order_dict)
+        
+        return {
+            'orderId': order.orderId,
+            'message': 'Order placed successfully',
+            'total': order.total
+        }
+    except Exception as e:
+        logging.error(f"Error creating order: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@api_router.get("/orders")
+async def get_orders():
+    """Get all orders (admin view)"""
+    try:
+        orders_cursor = db.orders.find().sort('createdAt', -1)
+        orders = await orders_cursor.to_list(length=1000)
+        
+        # Remove MongoDB _id
+        for order in orders:
+            order.pop('_id', None)
+        
+        return {'orders': orders}
+    except Exception as e:
+        logging.error(f"Error fetching orders: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 # Include the router in the main app
 app.include_router(api_router)

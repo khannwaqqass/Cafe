@@ -1,10 +1,45 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
+import { menuAPI } from '../services/api';
+import { toast } from 'sonner';
 
 export const CartSidebar = () => {
   const { cart, isOpen, toggleCart, removeFromCart, updateQuantity, getTotal, clearCart } = useCart();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handlePlaceOrder = async () => {
+    if (cart.length === 0) return;
+
+    setIsSubmitting(true);
+    try {
+      const orderData = {
+        items: cart.map(item => ({
+          id: item.id,
+          name: item.name,
+          image: item.image,
+          selectedSize: item.selectedSize,
+          quantity: item.quantity
+        })),
+        total: getTotal()
+      };
+
+      const response = await menuAPI.createOrder(orderData);
+      
+      toast.success(`Order placed successfully! Order ID: ${response.orderId}`, {
+        duration: 4000,
+      });
+      
+      clearCart();
+      toggleCart();
+    } catch (error) {
+      console.error('Order submission failed:', error);
+      toast.error('Failed to place order. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <>
@@ -122,12 +157,11 @@ export const CartSidebar = () => {
                   </span>
                 </div>
                 <button
-                  className="w-full py-4 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl transition-colors shadow-lg mb-3"
-                  onClick={() => {
-                    alert('Order placed! (This is a demo - backend will handle real orders)');
-                  }}
+                  className="w-full py-4 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl transition-colors shadow-lg mb-3 disabled:opacity-50 disabled:cursor-not-allowed"
+                  onClick={handlePlaceOrder}
+                  disabled={isSubmitting}
                 >
-                  Place Order
+                  {isSubmitting ? 'Placing Order...' : 'Place Order'}
                 </button>
                 <button
                   onClick={clearCart}
